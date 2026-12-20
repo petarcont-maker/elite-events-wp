@@ -32,8 +32,10 @@ fi
 # Always rewritten so redeploys pick up fixes. Salts come from WP_AUTH_SALTS env or are generated once and kept in the database dir.
 if [ -z "${WP_AUTH_SALTS:-}" ]; then
   if [ ! -f /var/www/html/wp-content/database/.ee-salts.php ]; then
-    curl -sSL https://api.wordpress.org/secret-key/1.1/salt/ > /var/www/html/wp-content/database/.ee-salts.php || true
+    # The salt API returns bare define() lines without an opening <?php tag; add it so the file is executed, not printed.
+    { echo '<?php'; curl -sSL https://api.wordpress.org/secret-key/1.1/salt/; } > /var/www/html/wp-content/database/.ee-salts.php || true
     grep -q "define" /var/www/html/wp-content/database/.ee-salts.php || rm -f /var/www/html/wp-content/database/.ee-salts.php
+    chmod 600 /var/www/html/wp-content/database/.ee-salts.php 2>/dev/null || true
   fi
 fi
 cat > /var/www/html/wp-config.php <<'WPCONF'
@@ -89,6 +91,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 require_once ABSPATH . 'wp-settings.php';
 WPCONF
+
+SALTS=/var/www/html/wp-content/database/.ee-salts.php
+if [ ! -f "$SALTS" ] || ! head -c 5 "$SALTS" | grep -q '^<?php' || [ ! -f /var/www/html/wp-content/database/.ee-salts-rotated ]; then
+  { echo '<?php'; curl -sSL https://api.wordpress.org/secret-key/1.1/salt/; } > "$SALTS.new" || true
+  if grep -q "define" "$SALTS.new"; then mv "$SALTS.new" "$SALTS"; touch /var/www/html/wp-content/database/.ee-salts-rotated; else rm -f "$SALTS.new"; fi
+  chmod 600 "$SALTS" 2>/dev/null || true
+fi
 
 # ---- 4. Pretty permalinks ----
 cat > /var/www/html/.htaccess <<'HT'
